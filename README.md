@@ -7,6 +7,8 @@ Huzur Pınarı ekibinin uzun sohbetlerden YouTube Shorts planladığı ve dikey 
 - **Kesit düzenleme:** Transkriptte başlangıç ve bitiş satırına tıklayarak aralık seçme; birden fazla aralık birleştirilebilir.
 - **Ortak pano:** Önerildi → Onaylandı → Kesildi → Yayınlandı; görev atama, yayın tarihi.
 - **Video üretimi:** ffmpeg.wasm ile 9:16 dikey video, ilk 3 saniyede kanca yazısı, gömülü altyazı (cümle ya da 3-4 kelimelik parçalar). Video dosyası hiçbir yere yüklenmez.
+- **Altyazı ve kanca ayarları:** 6 stil, konum, boyut; kanca süresi ya da tamamen kapatma; canlı telefon önizlemesi.
+- **Kapak:** Videodan kare + başlık (*yıldızlı* kelime renkli) + logo + kanal adı, 1080x1920 PNG. Yazı ve logo YouTube'un 4:5 kırpma alanında kalır.
 - **Yayın bilgisi:** Başlık ve "Sohbetin tamamı" linkli açıklama tek tıkla kopyalanır.
 
 ## Kurulum (bir kez)
@@ -15,7 +17,7 @@ Huzur Pınarı ekibinin uzun sohbetlerden YouTube Shorts planladığı ve dikey 
 2. **Hemen ardından** siteye kendi hesabınla gir: ekip listesi boşken ilk giren hesap yönetici olur.
 3. **GitHub Pages:** Repo → Settings → Pages → Branch: `main`, klasör: `/ (root)`.
 4. **Supabase → Authentication → URL Configuration:** Redirect URLs'e `https://omerfarukcetin.github.io/hpshorts/` ekle (şifre yenileme ve onay e-postaları için).
-5. Sitede **Ayarlar → Gemini** bölümüne API anahtarını gir, **Ayarlar → Ekip** bölümünden üyeleri ekle.
+5. Sitede **Ayarlar → Kapak** bölümünden logoyu yükle; **Ayarlar → Gemini** bölümüne API anahtarını gir, **Ayarlar → Ekip** bölümünden üyeleri ekle.
 
 ## Yapı
 

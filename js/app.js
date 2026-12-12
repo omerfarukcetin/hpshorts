@@ -3,7 +3,8 @@ import { CONFIG, STATUSES, STATUS_LABEL } from './config.js';
 import * as db from './db.js';
 import * as video from './video.js';
 import { suggestClips } from './gemini.js';
-import { parseSubs, readSubFile, cuesForRanges, HOOK_PRESETS, HOOK_SIZES, hookPlacement } from './subs.js';
+import * as cover from './cover.js';
+import { parseSubs, readSubFile, cuesForRanges, HOOK_PRESETS, HOOK_SIZES, SUB_SIZES, hookPlacement, subPlacement } from './subs.js';
 import {
   $, el, button, toast, fmtTime, parseRanges, rangesText, rangesDuration, formatDate, slugify,
   copyText, downloadBlob, openDialog, confirmDialog, field,
@@ -16,7 +17,7 @@ let busyRender = false;
 
 // ---------- Yerel video ayarları (kişiye özel) ----------
 const VOPT_KEY = 'hpshorts-video';
-const VOPT_DEFAULT = { mode: 'blur', quality: 'hizli', subStyle: 'cumle', hookOn: true, hookPreset: 'koyu', hookPos: 'ust', hookSize: 'orta', hookSecs: 3 };
+const VOPT_DEFAULT = { mode: 'blur', quality: 'hizli', subStyle: 'cumle', subPreset: 'kenar', subSize: 'orta', subPos: 'video', hookOn: true, hookPreset: 'koyu', hookPos: 'ust', hookSize: 'orta', hookSecs: 3 };
 function vopts() { try { return { ...VOPT_DEFAULT, ...JSON.parse(localStorage.getItem(VOPT_KEY) || '{}') }; } catch { return { ...VOPT_DEFAULT }; } }
 function setVopts(p) { try { localStorage.setItem(VOPT_KEY, JSON.stringify({ ...vopts(), ...p })); } catch { /* */ } }
 
@@ -281,8 +282,15 @@ async function renderEpisode(id) {
     const sub = pv.sub;
     sub.hidden = o.subStyle === 'yok';
     sub.textContent = o.subStyle === 'parca' ? 'Müminin en büyük' : 'Müminin en büyük kaybı sevaptan mahrum kalmasıdır.';
-    sub.style.fontSize = `${(o.subStyle === 'parca' ? 72 : 60) * S}px`;
-    sub.style.bottom = `${(o.mode === 'crop' ? 520 : 470) * S}px`;
+    const sp = HOOK_PRESETS[o.subPreset] || HOOK_PRESETS.kenar;
+    const spl = subPlacement(o);
+    sub.style.fontSize = `${((SUB_SIZES[o.subSize] || 60) + (o.subStyle === 'parca' ? 12 : 0)) * S}px`;
+    sub.style.color = sp.css.color;
+    sub.style.background = sp.css.background || 'transparent';
+    sub.classList.toggle('outlined', !sp.box);
+    sub.style.top = sub.style.bottom = ''; sub.style.transform = '';
+    if (spl.anchor === 'bottom') sub.style.bottom = `${spl.margin * S}px`;
+    else { sub.style.top = '50%'; sub.style.transform = 'translate(-50%, -50%)'; }
   };
 
   const hookControls = el('div', { class: 'stack tight' },
@@ -292,6 +300,13 @@ async function renderEpisode(id) {
     opt('Süre', seg('hookSecs', [[2, '2 sn'], [3, '3 sn'], [5, '5 sn'], [0, 'Video boyunca']])));
   const hookToggle = seg('hookOn', [[true, 'Göster'], [false, 'Gösterme']]);
   hookToggle.addEventListener('click', () => { hookControls.hidden = !o.hookOn; });
+  const subToggle = seg('subStyle', [['cumle', 'Cümle'], ['parca', '3-4 kelime'], ['yok', 'Yok']]);
+  const subControls = el('div', { class: 'stack tight' },
+    opt('Stil', seg('subPreset', Object.entries(HOOK_PRESETS).map(([k, v]) => [k, v.label]))),
+    opt('Konum', seg('subPos', [['video', 'Videonun altı'], ['alt', 'Ekranın altı'], ['orta', 'Ortada']])),
+    opt('Boyut', seg('subSize', [['kucuk', 'Küçük'], ['orta', 'Orta'], ['buyuk', 'Büyük']])));
+  subToggle.addEventListener('click', () => { subControls.hidden = o.subStyle === 'yok'; });
+  subControls.hidden = o.subStyle === 'yok';
   hookControls.hidden = !o.hookOn;
 
   const settingsCard = el('div', { class: 'card stack' },
@@ -301,7 +316,9 @@ async function renderEpisode(id) {
       el('div', { class: 'stack tight pv-opts' },
         opt('Düzen', seg('mode', [['blur', 'Bulanık arka plan'], ['crop', 'Tam ekran kırp']])),
         opt('Kalite', seg('quality', [['hizli', video.QUALITY.hizli.label], ['yuksek', video.QUALITY.yuksek.label]])),
-        opt('Altyazı', seg('subStyle', [['cumle', 'Cümle'], ['parca', '3-4 kelime'], ['yok', 'Yok']])),
+        el('h3', { class: 'pv-sec' }, 'Altyazı'),
+        opt('Altyazı', subToggle),
+        subControls,
         el('h3', { class: 'pv-sec' }, 'Kanca yazısı'),
         opt('Kanca', hookToggle),
         hookControls),
@@ -323,6 +340,7 @@ async function renderEpisode(id) {
       c.status === 'oneri' ? button('Onayla', { small: true, variant: 'accent', onClick: async () => { try { await db.updateClip(c.id, { status: 'onay' }); rerender(); } catch (e) { fail(e); } } }) : null,
       button('Düzenle', { small: true, onClick: () => openClipDialog(c, { ep, cues, onSaved: rerender }) }),
       button('Video üret', { small: true, variant: 'primary', onClick: () => renderClips([c], ep, cues, sorted, rerender) }),
+      button('Kapak', { small: true, onClick: () => openCoverDialog(c, ep, sorted, rerender) }),
       button('Yayın bilgisi', { small: true, onClick: () => openPublishDialog(c, ep, rerender) }))));
 
   const approved = sorted.filter(c => c.status === 'onay');
@@ -582,6 +600,93 @@ async function renderClips(list, ep, cues, allSorted, onDone) {
   if (done) onDone?.();
 }
 
+// ---------- Kapak ----------
+const COVER_KEY = 'hpshorts-cover';
+function coverPrefs() { try { return { layout: 'bulanik', preset: 'kenar', showLogo: true, showChannel: true, guide: true, ...JSON.parse(localStorage.getItem(COVER_KEY) || '{}') }; } catch { return { layout: 'bulanik', preset: 'kenar', showLogo: true, showChannel: true, guide: true }; } }
+
+async function openCoverDialog(c, ep, allSorted, onDone) {
+  const s = cache.settings || {};
+  const p = coverPrefs();
+  const save = patch => { Object.assign(p, patch); try { localStorage.setItem(COVER_KEY, JSON.stringify(p)); } catch { /* */ } };
+  await cover.ensureFont();
+  let logo = null;
+  if (s.logo) { try { logo = await cover.loadImage(s.logo); } catch { /* */ } }
+
+  const canvas = el('canvas', { class: 'cover-canvas', width: cover.W, height: cover.H });
+  const text = el('textarea', { rows: 3 }); text.value = c.cover_text || c.title || '';
+  const total = rangesDuration(c.ranges);
+  const slider = el('input', { type: 'range', min: 0, max: Math.max(0.1, total).toFixed(1), step: 0.1, value: Math.min(1, total).toFixed(1), class: 'cover-slider' });
+  const tLabel = el('span', { class: 'muted small' });
+  const srcBox = el('div', { class: 'small muted' });
+  let frame = null, frameReq = 0;
+
+  const draw = () => cover.drawCover(canvas, { frame, layout: p.layout, text: text.value, preset: p.preset, logo, showLogo: p.showLogo, channel: s.channel_name || 'Huzur Pınarı', showChannel: p.showChannel, guide: p.guide });
+  const loadFrame = async () => {
+    const file = videoFiles.get(ep.id);
+    const tt = cover.clipTimeToSource(c.ranges, +slider.value);
+    tLabel.textContent = `Kesitin ${fmtTime(+slider.value, true)} anı (uzun videoda ${fmtTime(tt)})`;
+    if (!file) { frame = null; draw(); return; }
+    const my = ++frameReq;
+    try { const f = await cover.grabFrame(file, tt); if (my === frameReq) { frame = f; draw(); } }
+    catch (e) { srcBox.textContent = e.message; }
+  };
+  const showSrc = () => {
+    srcBox.replaceChildren();
+    if (videoFiles.get(ep.id)) { srcBox.append(`Kare kaynağı: ${videoFiles.get(ep.id).name}`); slider.disabled = false; return; }
+    slider.disabled = true;
+    const inp = el('input', { type: 'file', accept: 'video/*,.mp4,.mov,.mkv,.webm', onchange: () => { if (inp.files[0]) { videoFiles.set(ep.id, inp.files[0]); showSrc(); loadFrame(); } } });
+    srcBox.append('Videodan kare almak için bölümün videosunu seç (yalnız bu tarayıcıda açılır):', inp);
+  };
+  let tmr; slider.oninput = () => { clearTimeout(tmr); tmr = setTimeout(loadFrame, 60); };
+  text.oninput = draw;
+
+  const seg = (key, items) => {
+    const wrap = el('div', { class: 'seg seg-wrap', role: 'group' });
+    for (const [val, label] of items) {
+      const b = el('button', { type: 'button', 'aria-pressed': String(p[key] === val), onclick: () => {
+        save({ [key]: val }); wrap.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw();
+      } }, label);
+      wrap.append(b);
+    }
+    return wrap;
+  };
+  const check = (key, label) => el('label', { class: 'row small' }, el('input', { type: 'checkbox', checked: p[key], onchange: e => { save({ [key]: e.target.checked }); draw(); } }), label);
+  const opt = (label, control) => el('div', { class: 'opt-row' }, el('span', { class: 'field-label' }, label), control);
+  const n = allSorted.indexOf(c) + 1;
+  const fileName = `${String(n).padStart(2, '0')}_${slugify(c.title)}_kapak.png`;
+
+  const dlBtn = button('PNG indir', { variant: 'primary', onClick: async () => {
+    const was = p.guide; p.guide = false; draw();
+    canvas.toBlob(async blob => {
+      p.guide = was; draw();
+      if (!blob) { toast('Kapak oluşturulamadı.'); return; }
+      downloadBlob(blob, fileName);
+      if (text.value.trim() !== (c.cover_text || '')) {
+        try { Object.assign(c, await db.updateClip(c.id, { cover_text: text.value.trim() })); } catch (e) { fail(e); }
+      }
+    }, 'image/png');
+  } });
+
+  const dlg = openDialog(el('div', { class: 'form' },
+    el('h2', {}, `Kapak — ${c.title}`),
+    el('div', { class: 'cover-wrap' },
+      el('div', { class: 'cover-side' }, canvas),
+      el('div', { class: 'stack' },
+        field('Kapak yazısı', text, 'Bir kelimeyi *yıldız* içine alırsan renkli olur. Örnek: Müminin en büyük *kaybı* nedir?'),
+        el('div', { class: 'field' }, el('span', { class: 'field-label' }, 'Videodan kare'), slider, tLabel, srcBox),
+        opt('Düzen', seg('layout', Object.entries(cover.LAYOUTS))),
+        opt('Yazı', seg('preset', Object.entries(HOOK_PRESETS).map(([k, v]) => [k, v.label]))),
+        el('div', { class: 'row' },
+          check('showLogo', logo ? 'Logo' : 'Logo (Ayarlar’dan yüklenmemiş)'),
+          check('showChannel', `Kanal adı (${s.channel_name || 'Huzur Pınarı'})`),
+          check('guide', 'Güvenli alanı göster')),
+        el('p', { class: 'muted small' }, 'Sarı kesikli çizgi, YouTube’un ana sayfada kapağı 4:5 kırptığında görünen alandır; yazı ve logo bunun içinde kalır. İndirilen PNG’de çizgi yoktur.'),
+        el('p', { class: 'muted small' }, 'Yükleme: YouTube Studio → İçerik → Shorts → Shorts’u düzenle → Küçük resim → Dosya yükle.'),
+        el('div', { class: 'row-actions end' }, button('Kapat', { onClick: () => dlg.close() }), dlBtn)))),
+  { wide: true });
+  showSrc(); draw(); loadFrame();
+}
+
 // ---------- Yayın bilgisi ----------
 function openPublishDialog(c, ep, onDone) {
   const s = cache.settings || {};
@@ -629,6 +734,25 @@ async function renderSettings() {
   const key = el('input', { type: 'password', value: s.gemini_key || '', placeholder: 'AIza…', autocomplete: 'off', disabled: !admin });
   const model = el('input', { type: 'text', value: s.model || '', disabled: !admin });
   const dtags = el('input', { type: 'text', value: s.default_tags || '', disabled: !admin });
+  const chName = el('input', { type: 'text', value: s.channel_name || 'Huzur Pınarı', disabled: !admin });
+  const logoImg = el('img', { class: 'logo-preview', alt: 'Kanal logosu', src: s.logo || undefined, hidden: !s.logo });
+  const logoInput = el('input', { type: 'file', accept: 'image/png,image/svg+xml,image/webp,image/jpeg', hidden: !admin, onchange: async () => {
+    const f = logoInput.files[0]; if (!f) return;
+    try {
+      const data = await cover.logoToDataUrl(f);
+      await db.saveSettings({ logo: data }); cache.settings = await db.getSettings();
+      logoImg.src = data; logoImg.hidden = false; toast('Logo kaydedildi');
+    } catch (e) { fail(e); }
+  } });
+  const brandCard = el('div', { class: 'card stack' },
+    el('h2', {}, 'Kapak: logo ve kanal adı'),
+    el('p', { class: 'muted small' }, admin ? 'Shorts kapaklarında kullanılır. Şeffaf arka planlı PNG en iyi sonucu verir; en fazla 600 px’e küçültülür.' : 'Sadece yönetici değiştirebilir.'),
+    el('div', { class: 'logo-box' }, logoImg, s.logo ? null : el('span', { class: 'muted small' }, 'Henüz logo yüklenmedi.')),
+    logoInput,
+    field('Kanal adı', chName),
+    admin ? el('div', { class: 'row' },
+      button('Kanal adını kaydet', { onClick: async () => { try { await db.saveSettings({ channel_name: chName.value.trim() }); cache.settings = await db.getSettings(); toast('Kaydedildi'); } catch (e) { fail(e); } } }),
+      s.logo ? button('Logoyu kaldır', { variant: 'ghost', onClick: async () => { try { await db.saveSettings({ logo: '' }); renderSettings(); } catch (e) { fail(e); } } }) : null) : null);
 
   view().replaceChildren(
     el('div', { class: 'page-head' }, el('div', {}, el('h1', {}, 'Ayarlar'))),
@@ -655,6 +779,7 @@ async function renderSettings() {
             catch (e) { fail(e); }
           } })) : null)),
       el('div', { class: 'stack' },
+        brandCard,
         el('div', { class: 'card stack' },
           el('h2', {}, 'Hesabım'),
           el('p', {}, db.user.email),

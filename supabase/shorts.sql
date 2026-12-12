@@ -108,6 +108,11 @@ create policy "shorts_clips_ekip" on public.shorts_clips for all to authenticate
 revoke all on public.shorts_clips from anon;
 grant select, insert, update, delete on public.shorts_clips to authenticated;
 
+-- 6) Kapak tasarımı için eklenen alanlar (sonradan eklendi; tekrar çalıştırmak güvenli)
+alter table public.shorts_settings add column if not exists logo text not null default '';          -- PNG data URL
+alter table public.shorts_settings add column if not exists channel_name text not null default 'Huzur Pınarı';
+alter table public.shorts_clips add column if not exists cover_text text not null default '';
+
 -- updated_at / updated_by otomatik
 create or replace function public.shorts_touch() returns trigger language plpgsql as $$
 begin

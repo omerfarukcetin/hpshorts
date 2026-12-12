@@ -100,12 +100,23 @@ export const HOOK_PRESETS = {
 export const HOOK_SIZES = { kucuk: 68, orta: 84, buyuk: 108 };
 
 /** Kanca yazısının dikey konumu (1080x1920 üzerinde): ASS hizalaması + kenar boşluğu, önizleme için üstten oran */
+export const SUB_SIZES = { kucuk: 50, orta: 60, buyuk: 74 };
+
+/** Altyazının konumu: 'video' = videonun hemen altı, 'alt' = ekranın alt kısmı, 'orta' = ekranın ortası */
+export function subPlacement(opts) {
+  const blur = opts.mode !== 'crop';
+  if (opts.subPos === 'orta') return { align: 5, margin: 0, anchor: 'center' };
+  if (opts.subPos === 'alt') return { align: 2, margin: 330, anchor: 'bottom' };
+  return { align: 2, margin: blur ? 470 : 520, anchor: 'bottom' };
+}
+
 export function hookPlacement(opts) {
   const blur = opts.mode !== 'crop';
-  const subMargin = blur ? 470 : 520;
+  const sp = subPlacement(opts);
+  const subMargin = sp.anchor === 'bottom' ? sp.margin : (blur ? 470 : 520);
   if (opts.hookPos === 'orta') return { align: 5, margin: 0, topPct: 50, anchor: 'center' };
   if (opts.hookPos === 'alt') {
-    const m = opts.subStyle === 'yok' ? subMargin : subMargin + 230;
+    const m = opts.subStyle === 'yok' || sp.anchor !== 'bottom' ? subMargin : subMargin + 230;
     return { align: 2, margin: m, topPct: 100 - m / 19.2, anchor: 'bottom' };
   }
   const m = blur ? 380 : 260;
@@ -114,13 +125,18 @@ export function hookPlacement(opts) {
 
 /**
  * opts: { mode: 'blur'|'crop', subStyle: 'cumle'|'parca'|'yok',
+ *         subPreset, subSize, subPos: 'video'|'alt'|'orta',
  *         hookOn, hookPreset, hookPos: 'ust'|'orta'|'alt', hookSize, hookSecs (0 = video boyunca) }
  * Koordinatlar 1080x1920 üzerinden; çıktı boyutu farklıysa libass ölçekler.
  */
 export function buildAss(clip, cues, opts) {
-  const blur = opts.mode !== 'crop';
-  const subMargin = blur ? 470 : 520;
   const f = VIDEO_FONT.family;
+  const sp = subPlacement(opts);
+  const sPre = HOOK_PRESETS[opts.subPreset] || HOOK_PRESETS.kenar;
+  const sSize = (SUB_SIZES[opts.subSize] || SUB_SIZES.orta) + (opts.subStyle === 'parca' ? 12 : 0);
+  const subStyleLine = sPre.box
+    ? `Style: Alt,${f},${sSize},${sPre.text},${sPre.text},${sPre.bg},${sPre.bg},0,0,0,0,100,100,0,0,3,${Math.round(sSize * 0.2)},0,${sp.align},70,70,${sp.margin},1`
+    : `Style: Alt,${f},${sSize},${sPre.text},${sPre.text},&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,${Math.max(4, Math.round(sSize * 0.085))},1,${sp.align},70,70,${sp.margin},1`;
   const hp = HOOK_PRESETS[opts.hookPreset] || HOOK_PRESETS.koyu;
   const hs = HOOK_SIZES[opts.hookSize] || HOOK_SIZES.orta;
   const pl = hookPlacement(opts);
@@ -137,7 +153,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Alt,${f},${opts.subStyle === 'parca' ? 72 : 60},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,5,1,2,70,70,${subMargin},1
+${subStyleLine}
 ${hookStyle}
 
 [Events]

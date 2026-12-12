@@ -175,6 +175,15 @@ input[type=file] { font: inherit; font-size: .85rem; }
 .pv-band { position: absolute; left: 0; right: 0; top: 98px; height: 91px; background: linear-gradient(135deg, #8a7650, #3f6b73 50%, #2a4166); }
 .pv-phone.crop .pv-band { top: 0; height: 100%; }
 .pv-hook { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; white-space: pre-line; line-height: 1.25; padding: .12em .35em; max-width: 92%; width: max-content; }
-.pv-hook.outlined { text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 2px rgb(0 0 0 / 50%); }
-.pv-sub { position: absolute; left: 6%; right: 6%; text-align: center; color: #fff; line-height: 1.25; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
+.pv-phone .outlined { text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 2px rgb(0 0 0 / 50%); }
+.pv-sub { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 86%; text-align: center; line-height: 1.25; padding: .1em .3em; }
 @media (max-width: 520px) { .pv-wrap { grid-template-columns: 1fr; } .pv-side { position: static; } }
+
+/* Kapak */
+.cover-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 1.2rem; align-items: start; }
+.cover-side { position: sticky; top: 0; }
+.cover-canvas { width: 300px; height: 533px; border-radius: 14px; background: #0d1526; box-shadow: var(--shadow); display: block; }
+.cover-slider { width: 100%; }
+.logo-box { min-height: 80px; display: grid; place-items: center; background: repeating-conic-gradient(var(--surface-2) 0 25%, var(--surface) 0 50%) 0 0 / 20px 20px; border-radius: var(--radius-sm); padding: .6rem; }
+.logo-preview { max-height: 110px; max-width: 100%; }
+@media (max-width: 760px) { .cover-wrap { grid-template-columns: 1fr; } .cover-side { position: static; justify-self: center; } }
