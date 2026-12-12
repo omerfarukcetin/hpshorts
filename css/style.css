@@ -161,3 +161,20 @@ input[type=file] { font: inherit; font-size: .85rem; }
 .m0 { margin: 0; }
 .steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .3rem; }
 .transcript.short { max-height: 40vh; }
+
+/* Video ayarları ve önizleme */
+@font-face { font-family: "Video Montserrat"; font-weight: 800; font-display: swap; src: url(../fonts/video-montserrat-extrabold.ttf) format("truetype"); }
+.opt-row { display: grid; grid-template-columns: 4.5rem 1fr; gap: .6rem; align-items: center; }
+.seg-wrap { flex-wrap: wrap; border-radius: 14px; }
+.pv-wrap { display: grid; grid-template-columns: 1fr auto; gap: 1rem; align-items: start; }
+.pv-sec { margin: .4rem 0 0; font-size: .92rem; }
+.pv-side { display: grid; gap: .3rem; justify-items: center; position: sticky; top: 5rem; }
+.pv-phone { position: relative; width: 162px; height: 288px; border-radius: 14px; overflow: hidden; background:
+  linear-gradient(160deg, #6b5b3e, #2d4a52 45%, #1c2c45); box-shadow: 0 0 0 4px #0d1526, var(--shadow); font-family: "Video Montserrat", var(--font); font-weight: 800; }
+.pv-phone::before { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 18%); }
+.pv-band { position: absolute; left: 0; right: 0; top: 98px; height: 91px; background: linear-gradient(135deg, #8a7650, #3f6b73 50%, #2a4166); }
+.pv-phone.crop .pv-band { top: 0; height: 100%; }
+.pv-hook { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; white-space: pre-line; line-height: 1.25; padding: .12em .35em; max-width: 92%; width: max-content; }
+.pv-hook.outlined { text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 2px rgb(0 0 0 / 50%); }
+.pv-sub { position: absolute; left: 6%; right: 6%; text-align: center; color: #fff; line-height: 1.25; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
+@media (max-width: 520px) { .pv-wrap { grid-template-columns: 1fr; } .pv-side { position: static; } }

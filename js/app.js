@@ -3,7 +3,7 @@ import { CONFIG, STATUSES, STATUS_LABEL } from './config.js';
 import * as db from './db.js';
 import * as video from './video.js';
 import { suggestClips } from './gemini.js';
-import { parseSubs, readSubFile, cuesForRanges } from './subs.js';
+import { parseSubs, readSubFile, cuesForRanges, HOOK_PRESETS, HOOK_SIZES, hookPlacement } from './subs.js';
 import {
   $, el, button, toast, fmtTime, parseRanges, rangesText, rangesDuration, formatDate, slugify,
   copyText, downloadBlob, openDialog, confirmDialog, field,
@@ -16,7 +16,7 @@ let busyRender = false;
 
 // ---------- Yerel video ayarları (kişiye özel) ----------
 const VOPT_KEY = 'hpshorts-video';
-const VOPT_DEFAULT = { mode: 'blur', quality: 'hizli', subStyle: 'cumle', hookSeconds: 3 };
+const VOPT_DEFAULT = { mode: 'blur', quality: 'hizli', subStyle: 'cumle', hookOn: true, hookPreset: 'koyu', hookPos: 'ust', hookSize: 'orta', hookSecs: 3 };
 function vopts() { try { return { ...VOPT_DEFAULT, ...JSON.parse(localStorage.getItem(VOPT_KEY) || '{}') }; } catch { return { ...VOPT_DEFAULT }; } }
 function setVopts(p) { try { localStorage.setItem(VOPT_KEY, JSON.stringify({ ...vopts(), ...p })); } catch { /* */ } }
 
@@ -244,23 +244,70 @@ async function renderEpisode(id) {
   // --- Video ayarları ---
   const o = vopts();
   const seg = (key, items) => {
-    const wrap = el('div', { class: 'seg', role: 'group' });
+    const wrap = el('div', { class: 'seg seg-wrap', role: 'group' });
     for (const [val, label] of items) {
       const b = el('button', { type: 'button', 'aria-pressed': String(o[key] === val), onclick: () => {
         setVopts({ [key]: val }); o[key] = val;
         wrap.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        drawPreview();
       } }, label);
       wrap.append(b);
     }
     return wrap;
   };
+  const opt = (label, control) => el('div', { class: 'opt-row' }, el('span', { class: 'field-label' }, label), control);
+
+  // Önizleme: 9:16 telefon ekranı, ölçek 1080 px → 162 px
+  const pv = { phone: el('div', { class: 'pv-phone', 'aria-hidden': 'true' }), band: el('div', { class: 'pv-band' }), hook: el('div', { class: 'pv-hook' }), sub: el('div', { class: 'pv-sub' }) };
+  pv.phone.append(pv.band, pv.hook, pv.sub);
+  const sampleHook = sorted => (sorted.find(c => c.hook?.trim())?.hook || 'Kanca yazısı\nburada görünür');
+  const drawPreview = () => {
+    const S = 162 / 1080;
+    pv.phone.classList.toggle('crop', o.mode === 'crop');
+    pv.band.hidden = false;
+    const hp = HOOK_PRESETS[o.hookPreset] || HOOK_PRESETS.koyu;
+    const pl = hookPlacement(o);
+    const h = pv.hook;
+    h.hidden = !o.hookOn;
+    h.textContent = sampleHook(clips);
+    h.style.fontSize = `${(HOOK_SIZES[o.hookSize] || 84) * S}px`;
+    h.style.color = hp.css.color;
+    h.style.background = hp.css.background || 'transparent';
+    h.classList.toggle('outlined', !hp.box);
+    h.style.top = h.style.bottom = ''; h.style.transform = '';
+    if (pl.anchor === 'top') h.style.top = `${pl.margin * S}px`;
+    else if (pl.anchor === 'bottom') h.style.bottom = `${pl.margin * S}px`;
+    else { h.style.top = '50%'; h.style.transform = 'translate(-50%, -50%)'; }
+    const sub = pv.sub;
+    sub.hidden = o.subStyle === 'yok';
+    sub.textContent = o.subStyle === 'parca' ? 'Müminin en büyük' : 'Müminin en büyük kaybı sevaptan mahrum kalmasıdır.';
+    sub.style.fontSize = `${(o.subStyle === 'parca' ? 72 : 60) * S}px`;
+    sub.style.bottom = `${(o.mode === 'crop' ? 520 : 470) * S}px`;
+  };
+
+  const hookControls = el('div', { class: 'stack tight' },
+    opt('Stil', seg('hookPreset', Object.entries(HOOK_PRESETS).map(([k, v]) => [k, v.label]))),
+    opt('Konum', seg('hookPos', [['ust', 'Üstte'], ['orta', 'Ortada'], ['alt', 'Altta']])),
+    opt('Boyut', seg('hookSize', [['kucuk', 'Küçük'], ['orta', 'Orta'], ['buyuk', 'Büyük']])),
+    opt('Süre', seg('hookSecs', [[2, '2 sn'], [3, '3 sn'], [5, '5 sn'], [0, 'Video boyunca']])));
+  const hookToggle = seg('hookOn', [[true, 'Göster'], [false, 'Gösterme']]);
+  hookToggle.addEventListener('click', () => { hookControls.hidden = !o.hookOn; });
+  hookControls.hidden = !o.hookOn;
+
   const settingsCard = el('div', { class: 'card stack' },
     el('h2', {}, 'Video'),
     el('div', { class: 'source-box' }, srcInput, srcInfo),
-    el('div', { class: 'row' }, el('span', { class: 'field-label' }, 'Düzen'), seg('mode', [['blur', 'Bulanık arka plan'], ['crop', 'Tam ekran kırp']])),
-    el('div', { class: 'row' }, el('span', { class: 'field-label' }, 'Kalite'), seg('quality', [['hizli', video.QUALITY.hizli.label], ['yuksek', video.QUALITY.yuksek.label]])),
-    el('div', { class: 'row' }, el('span', { class: 'field-label' }, 'Altyazı'), seg('subStyle', [['cumle', 'Cümle'], ['parca', '3-4 kelime'], ['yok', 'Yok']])),
-    el('p', { class: 'muted small' }, 'Bu ayarlar yalnızca senin tarayıcında saklanır. Hızlı mod 1080p’ye göre yaklaşık 2 kat hızlıdır; YouTube Shorts için 720p yeterlidir.'));
+    el('div', { class: 'pv-wrap' },
+      el('div', { class: 'stack tight pv-opts' },
+        opt('Düzen', seg('mode', [['blur', 'Bulanık arka plan'], ['crop', 'Tam ekran kırp']])),
+        opt('Kalite', seg('quality', [['hizli', video.QUALITY.hizli.label], ['yuksek', video.QUALITY.yuksek.label]])),
+        opt('Altyazı', seg('subStyle', [['cumle', 'Cümle'], ['parca', '3-4 kelime'], ['yok', 'Yok']])),
+        el('h3', { class: 'pv-sec' }, 'Kanca yazısı'),
+        opt('Kanca', hookToggle),
+        hookControls),
+      el('div', { class: 'pv-side' }, pv.phone, el('span', { class: 'muted small' }, 'Önizleme'))),
+    el('p', { class: 'muted small' }, 'Bu ayarlar senin tarayıcında saklanır ve bütün kesitlere uygulanır. Bir kesitte kanca istemiyorsan o kesitin kanca yazısını boş bırak. Hızlı mod 1080p’ye göre yaklaşık 2 kat hızlıdır; Shorts için 720p yeterlidir.'));
+  drawPreview();
 
   // --- Kesitler ---
   const sorted = clips.slice().sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
@@ -495,7 +542,7 @@ async function renderClips(list, ep, cues, allSorted, onDone) {
   let stopped = false;
   busyRender = true;
   const dlg = openDialog(el('div', { class: 'form' }, head,
-    el('p', { class: 'muted small' }, `${video.QUALITY[opts.quality].label} · ${opts.mode === 'crop' ? 'tam ekran' : 'bulanık arka plan'} · altyazı: ${{ cumle: 'cümle', parca: '3-4 kelime', yok: 'yok' }[opts.subStyle]}. Bu sekmeyi kapatma; bilgisayar uyku moduna geçmesin.`),
+    el('p', { class: 'muted small' }, `${video.QUALITY[opts.quality].label} · ${opts.mode === 'crop' ? 'tam ekran' : 'bulanık arka plan'} · altyazı: ${{ cumle: 'cümle', parca: '3-4 kelime', yok: 'yok' }[opts.subStyle]} · kanca: ${opts.hookOn ? (HOOK_PRESETS[opts.hookPreset]?.label || '').toLocaleLowerCase('tr-TR') : 'yok'}. Bu sekmeyi kapatma; bilgisayar uyku moduna geçmesin.`),
     prog, label, results, el('div', { class: 'row-actions end' }, cancelBtn, closeBtn)),
   { wide: list.length === 1, onClose: () => { if (!closeBtn.hidden) return; stopped = true; video.cancel(); } });
   dlg.addEventListener('cancel', e => { if (closeBtn.hidden) e.preventDefault(); });

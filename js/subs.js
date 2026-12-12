@@ -87,14 +87,47 @@ function chunkCue(c, maxWords) {
   return parts.map(p => { const d = (c.end - c.start) * p.length / total; const r = { start: t, end: t + d, text: p }; t += d; return r; });
 }
 
+// ---------- Kanca yazısı stilleri ----------
+// ASS renkleri &HAABBGGRR (AA=00 opak). css: önizleme için aynı görünümün CSS karşılığı.
+export const HOOK_PRESETS = {
+  koyu: { label: 'Koyu kutu', box: true, text: '&H00FFFFFF', bg: '&H40000000', css: { color: '#fff', background: 'rgba(0,0,0,.75)' } },
+  beyaz: { label: 'Beyaz kutu', box: true, text: '&H004B2913', bg: '&H00FFFFFF', css: { color: '#13294b', background: '#fff' } },
+  sari: { label: 'Sarı kutu', box: true, text: '&H00111111', bg: '&H003CB0E8', css: { color: '#111', background: '#e8b03c' } },
+  turkuaz: { label: 'Turkuaz kutu', box: true, text: '&H00FFFFFF', bg: '&H00888A12', css: { color: '#fff', background: '#128a88' } },
+  kenar: { label: 'Kenarlı beyaz', box: false, text: '&H00FFFFFF', bg: '&H00000000', css: { color: '#fff' } },
+  sariKenar: { label: 'Kenarlı sarı', box: false, text: '&H003FD2FF', bg: '&H00000000', css: { color: '#ffd23f' } },
+};
+export const HOOK_SIZES = { kucuk: 68, orta: 84, buyuk: 108 };
+
+/** Kanca yazısının dikey konumu (1080x1920 üzerinde): ASS hizalaması + kenar boşluğu, önizleme için üstten oran */
+export function hookPlacement(opts) {
+  const blur = opts.mode !== 'crop';
+  const subMargin = blur ? 470 : 520;
+  if (opts.hookPos === 'orta') return { align: 5, margin: 0, topPct: 50, anchor: 'center' };
+  if (opts.hookPos === 'alt') {
+    const m = opts.subStyle === 'yok' ? subMargin : subMargin + 230;
+    return { align: 2, margin: m, topPct: 100 - m / 19.2, anchor: 'bottom' };
+  }
+  const m = blur ? 380 : 260;
+  return { align: 8, margin: m, topPct: m / 19.2, anchor: 'top' };
+}
+
 /**
- * opts: { mode: 'blur'|'crop', hookSeconds, subStyle: 'cumle'|'parca'|'yok', width, height }
+ * opts: { mode: 'blur'|'crop', subStyle: 'cumle'|'parca'|'yok',
+ *         hookOn, hookPreset, hookPos: 'ust'|'orta'|'alt', hookSize, hookSecs (0 = video boyunca) }
  * Koordinatlar 1080x1920 üzerinden; çıktı boyutu farklıysa libass ölçekler.
  */
 export function buildAss(clip, cues, opts) {
   const blur = opts.mode !== 'crop';
-  const subMargin = blur ? 470 : 520, hookMargin = blur ? 380 : 260;
+  const subMargin = blur ? 470 : 520;
   const f = VIDEO_FONT.family;
+  const hp = HOOK_PRESETS[opts.hookPreset] || HOOK_PRESETS.koyu;
+  const hs = HOOK_SIZES[opts.hookSize] || HOOK_SIZES.orta;
+  const pl = hookPlacement(opts);
+  // Kutu: BorderStyle 3 (kutunun rengi kenar rengidir). Kenarlı: BorderStyle 1, kalın siyah kenar + gölge.
+  const hookStyle = hp.box
+    ? `Style: Kanca,${f},${hs},${hp.text},${hp.text},${hp.bg},${hp.bg},0,0,0,0,100,100,0,0,3,${Math.round(hs * 0.22)},0,${pl.align},60,60,${pl.margin},1`
+    : `Style: Kanca,${f},${hs},${hp.text},${hp.text},&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,${Math.round(hs * 0.09)},3,${pl.align},60,60,${pl.margin},1`;
   const head = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -105,14 +138,17 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Alt,${f},${opts.subStyle === 'parca' ? 72 : 60},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,5,1,2,70,70,${subMargin},1
-Style: Kanca,${f},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,0,0,0,0,100,100,0,0,3,18,0,8,60,60,${hookMargin},1
+${hookStyle}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
   const ev = [];
-  if (clip.hook?.trim() && opts.hookSeconds > 0)
-    ev.push(`Dialogue: 1,${assTime(0)},${assTime(opts.hookSeconds)},Kanca,,0,0,0,,${assText(clip.hook.trim())}`);
+  const total = clip.ranges.reduce((t, [a, b]) => t + b - a, 0);
+  if (opts.hookOn !== false && clip.hook?.trim()) {
+    const secs = Number(opts.hookSecs) > 0 ? Math.min(Number(opts.hookSecs), total) : total;
+    ev.push(`Dialogue: 1,${assTime(0)},${assTime(secs)},Kanca,,0,0,0,,${assText(clip.hook.trim())}`);
+  }
   if (opts.subStyle !== 'yok') {
     let list = cuesForRanges(cues, clip.ranges);
     if (opts.subStyle === 'parca') list = list.flatMap(c => chunkCue(c, 4));
